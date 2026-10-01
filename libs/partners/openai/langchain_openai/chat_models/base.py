@@ -5047,6 +5047,9 @@ def _construct_lc_result_from_responses_api(
             "user",
             "model",
             "service_tier",
+            # Azure OpenAI extension: per-response guardrail verdicts, including
+            # the error object that is the only sign the filters did not run.
+            "content_filters",
         )
     }
     if metadata:

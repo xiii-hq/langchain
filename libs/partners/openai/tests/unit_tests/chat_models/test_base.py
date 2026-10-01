@@ -2339,6 +2339,44 @@ def test__construct_lc_result_from_responses_api_basic_text_response() -> None:
     assert result.generations[0].message.response_metadata["id"] == "resp_123"
 
 
+def test__construct_lc_result_from_responses_api_keeps_azure_content_filters() -> None:
+    """Azure's `content_filters` extension reaches `response_metadata`."""
+    content_filters = [
+        {
+            "source_type": "prompt",
+            "blocked": False,
+            "content_filter_results": {
+                "jailbreak": {"filtered": False, "detected": False},
+            },
+        },
+        {
+            "source_type": "completion",
+            "blocked": False,
+            "content_filter_results": {
+                "error": {"code": 1, "message": "The contents are not filtered"},
+            },
+        },
+    ]
+    response = Response.model_validate(
+        {
+            "id": "resp_123",
+            "created_at": 1234567890,
+            "model": OPENAI_TEST_MODEL,
+            "object": "response",
+            "parallel_tool_calls": True,
+            "tools": [],
+            "tool_choice": "auto",
+            "output": [],
+            "content_filters": content_filters,
+        }
+    )
+
+    result = _construct_lc_result_from_responses_api(response)
+
+    metadata = result.generations[0].message.response_metadata
+    assert metadata["content_filters"] == content_filters
+
+
 def test__construct_lc_result_from_responses_api_multiple_text_blocks() -> None:
     """Test a response with multiple text blocks."""
     response = Response(
