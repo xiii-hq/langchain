@@ -1158,6 +1158,38 @@ def test_responses_stream_tolerates_dict_response_field() -> None:
     assert full.id == "resp_123"
 
 
+def test_responses_stream_keeps_azure_content_filters() -> None:
+    """Azure sends `content_filters` only on `response.completed`."""
+    content_filters = [
+        {
+            "source_type": "completion",
+            "blocked": False,
+            "content_filter_results": {"hate": {"filtered": False, "severity": "safe"}},
+        }
+    ]
+    stream = copy.deepcopy(responses_stream)
+    completed = stream[-1]
+    assert isinstance(completed, ResponseCompletedEvent)
+    completed.response = Response.model_validate(
+        {**completed.response.model_dump(), "content_filters": content_filters}
+    )
+
+    llm = ChatOpenAI(model=MODEL, use_responses_api=True)
+    mock_client = MagicMock()
+
+    def mock_create(*args: Any, **kwargs: Any) -> MockSyncContextManager:
+        return MockSyncContextManager(stream)
+
+    mock_client.responses.create = mock_create
+
+    full: BaseMessageChunk | None = None
+    with patch.object(llm, "root_client", mock_client):
+        for chunk in llm.stream("test"):
+            full = chunk if full is None else full + chunk
+    assert isinstance(full, AIMessageChunk)
+    assert full.response_metadata["content_filters"] == content_filters
+
+
 @pytest.mark.parametrize(
     ("event_index", "event_type"),
     [(0, ResponseCreatedEvent), (46, ResponseCompletedEvent)],
