@@ -609,6 +609,16 @@ class OpenAITimeoutError(openai.APITimeoutError, ModelTimeoutError):
     """OpenAI timeout error classified as a LangChain model error."""
 
 
+class OpenAIResponsesStreamError(ModelAPIError):
+    """Terminal Responses event carried by an otherwise successful HTTP stream."""
+
+    def __init__(self, *, event_type: str, code: str | None) -> None:
+        super().__init__("OpenAI Responses stream failed")
+        self.event_type = event_type
+        self.code = code
+        self.is_retryable = code == "server_error"
+
+
 def _handle_openai_bad_request(e: openai.BadRequestError) -> None:
     if (
         "context_length_exceeded" in str(e)
@@ -5328,6 +5338,23 @@ def _convert_responses_chunk_to_generation_chunk(
         response = _coerce_chunk_response(chunk.response)
         id = response.id
         response_metadata["id"] = response.id  # Backwards compatibility
+    elif chunk.type in ("response.failed", "error"):
+        error = chunk
+        if chunk.type == "response.failed":
+            response = chunk.response
+            error = (
+                response.get("error")
+                if isinstance(response, Mapping)
+                else response.error
+            )
+        code = (
+            error.get("code")
+            if isinstance(error, Mapping)
+            else getattr(error, "code", None)
+        )
+        raise OpenAIResponsesStreamError(
+            event_type=chunk.type, code=code if isinstance(code, str) else None
+        )
     elif chunk.type in ("response.completed", "response.incomplete"):
         response = _coerce_chunk_response(chunk.response)
         msg = cast(
